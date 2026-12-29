@@ -32,7 +32,10 @@ struct String {
     return p == std::string::npos ? -1 : (int)p;
   }
   String substring(int a, int b = -1) const { return String(b < 0 ? v.substr(a) : v.substr(a, b - a)); }
-  void trim() {}
+  void trim() {
+    while (!v.empty() && isspace((unsigned char)v.back())) v.pop_back();
+    while (!v.empty() && isspace((unsigned char)v[0])) v.erase(0, 1);
+  }
   void toLowerCase() {}
   void toUpperCase() {
     for (auto& c : v) c = toupper(c);
@@ -86,3 +89,8 @@ int xSemaphoreTake(SemaphoreHandle_t, uint32_t);
 int xSemaphoreGive(SemaphoreHandle_t);
 void vTaskDelay(uint32_t);
 int xTaskCreatePinnedToCore(void (*)(void*), const char*, int, void*, int, void*, int);
+void delayMicroseconds(unsigned);
+template <class A, class B, class C>
+auto constrain(A x, B enAz, C enCok) {
+  return x < enAz ? enAz : (x > enCok ? enCok : x);
+}

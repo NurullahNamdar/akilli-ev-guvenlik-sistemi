@@ -12,9 +12,12 @@ std::mt19937 rng(7);
 int gurultu = 0, hedefGaz = 800;
 void adim() {
   gazv = hedefGaz + (gurultu ? int(rng() % (2 * gurultu + 1)) - gurultu : 0);
-  unsigned long t0 = T;
   loop();
   T += 1;
+  // Servo gorevi kartta ayri calisir ve ana donguyu bekletmez. Burada suresi zamana eklenmez.
+  unsigned long z = T;
+  servoKonumaGit();
+  T = z;
 }
 void bekle(double s) {
   unsigned long e = T + (unsigned long)(s * 1000);
@@ -39,23 +42,13 @@ void kurul() {
 }
 int main() {
   pinv[4] = 1;
-  pinv[26] = 1;
+  pinv[26] = 0;
   setup();
   bekle(70);
-  // 1 kurulum ve servo
-  basT = -1;
+  // 1 kurulum: kapi hep kapali kalmali
   unsigned long t0 = T;
-  sonAci = sv;
-  kur("t");
-  long kap = -1, bit = -1;
-  while (durum != KURULU) {
-    adim();
-    if (kap < 0 && sv != 0) kap = T - t0;
-    if (bit < 0 && sv == 90) bit = T - t0;
-  }
-  printf("kurulum=%.2f s kapi_kapanma_basi=%.2f s bitis=%.2f s donus=%.2f s\n", (T - t0) / 1000., kap / 1000.,
-         bit / 1000., (bit - kap) / 1000.);
-  door(0);
+  kurul();
+  printf("kurulum=%.2f s, servo darbesi=%d, kapi acisi=%.0f\n", (T - t0) / 1000., servoDarbe, servoAcisi);
   bekle(1);
   // 2 hareket gecikmesi
   std::vector<double> h, k;
@@ -126,14 +119,10 @@ int main() {
   f = fopen("gaz_egri.csv", "w");
   fprintf(f, "t,ham,suz,esik,alarm\n");
   unsigned long b = T;
-  long ak = -1, al = -1, ns = -1;
-  sonAci = sv;
-  bool once = false;
+  long al = -1, ns = -1;
   while (T - b < 40000) {
     double t = (T - b) / 1000.;
     hedefGaz = (t >= 5 && t < 20) ? 2600 : 800;
-    if (t > 21 && !once && 0) {
-    }
     adim();
     fprintf(f, "%.3f,%d,%d,%d,%d\n", (T - b) / 1000., gazv, (int)gazDeger, (int)GAZ_ESIK, durum == ALARM);
     if (al < 0 && durum == ALARM) al = T - b;
@@ -142,6 +131,10 @@ int main() {
   fclose(f);
   printf("gaz 800->2600: alarm %.2f s sonra; kesildikten %.2f s sonra normal\n", al / 1000. - 5,
          ns / 1000. - 20);
+  printf("gaz alarminda kapi acisi=%.0f", servoAcisi);
+  coz("t");
+  bekle(2);
+  printf(", cozulunce=%.0f\n", servoAcisi);
   gurultu = 0;
   hedefGaz = 800;
   // 5 hirsiz alarminda gaz
@@ -154,17 +147,20 @@ int main() {
   bekle(1);
   door(1);
   bekle(1);
-  printf("neden=%s servo=%d\n", alarmNedeni, sv);
+  printf("neden=%s, kapi acisi=%.0f\n", alarmNedeni, servoAcisi);
+  int darbe0 = servoDarbe;
   hedefGaz = 2600;
   unsigned long c = T;
   while (strcmp(alarmNedeni, "GAZ")) adim();
   unsigned long d = T;
-  while (sv != 0) adim();
-  printf("gaz devraldi %.2f s, kapi acildi +%.2f s\n", (d - c) / 1000., (T - d) / 1000.);
+  bekle(1);
+  darbe0 = servoDarbe - darbe0;
+  printf("gaz devraldi %.2f s, kapi acisi=%.0f, %d darbe = %.2f s\n", (d - c) / 1000., servoAcisi, darbe0,
+         darbe0 * (DUR_US - SERVO_HIZ + 18000) / 1e6);
   hedefGaz = 800;
   coz("t");
   bekle(20);
-  printf("cozulunce durum=%s\n", durumAdi(durum));
+  printf("cozulunce durum=%s, kapi acisi=%.0f\n", durumAdi(durum), servoAcisi);
   // 6 Wi-Fi kesintisi
   kurul();
   door(0);

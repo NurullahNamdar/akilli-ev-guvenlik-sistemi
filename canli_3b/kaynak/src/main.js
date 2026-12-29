@@ -9,7 +9,7 @@ const mesaj = (m, tur = '') => { $('#mesaj').textContent = m; $('#mesaj').classN
 const yazi = (el, t) => { if (el.textContent !== t) el.textContent = t; };
 
 const DURUM = {
-  COZUK: ['Sistem çözük', 'Kapı serbest, alarm vermez.', '#1c7d57', '#dcefe4'],
+  COZUK: ['Sistem çözük', 'Yalnızca duman alarm verir.', '#1c7d57', '#dcefe4'],
   KURULUYOR: ['Kuruluyor', '', '#8a5a00', '#fbeac4'],
   KURULU: ['Sistem kurulu', 'Kapı veya hareket alarm verir.', '#2257b8', '#dfe8fb'],
   ALARM: ['ALARM!', '', '#b3261e', '#fbdcd7']
@@ -26,14 +26,14 @@ function panelCiz() {
   const [ad, alt, renk, zemin] = DURUM[S.durum] || DURUM.COZUK, k = document.documentElement.style;
   k.setProperty('--durum', renk); k.setProperty('--durum-zemin', zemin);
   yazi($('#durum b'), ad);
-  yazi($('#durum span'), S.durum === 'KURULUYOR' ? `${S.kalan} saniye kaldı. Son 5 saniyede kapı kapanır.` : S.durum === 'ALARM' ? (NEDEN[S.neden] || 'Alarm çalıyor.') : alt);
+  yazi($('#durum span'), S.durum === 'KURULUYOR' ? `${S.kalan} saniye kaldı. Evden çıkın.` : S.durum === 'ALARM' ? (NEDEN[S.neden] || 'Alarm çalıyor.') : alt);
   const canli = S.kaynak !== 'deneme', kopuk = canli && !S.bagli;
   $('#kur').disabled = S.durum !== 'COZUK' || kopuk; $('#coz').disabled = S.durum === 'COZUK' || kopuk;
   $('#dene').hidden = canli; $('#kes').hidden = !canli;
   const deger = (id, t, c) => { yazi($(id), t); $(id).className = c; };
   deger('#sKapi', S.kapi ? 'Açık' : 'Kapalı', S.kapi && S.durum !== 'COZUK' && S.durum !== 'KURULUYOR' ? 'uyar' : '');
   deger('#sHar', S.hareket ? 'Hareket var' : 'Yok', S.hareket ? 'uyar' : '');
-  deger('#sSer', S.servo > 80 ? 'Kapıyı kapattı' : S.servo < 10 ? 'Kapıyı açtı' : 'Dönüyor', '');
+  deger('#sSer', S.servo > 80 ? 'Kapalı konumda' : S.servo < 10 ? 'Kapıyı açtı' : 'Dönüyor', '');
   const esik = S.esik || 0, asti = esik ? S.gaz > esik : S.neden === 'GAZ';
   deger('#sGaz', S.isiniyor ? 'Isınıyor' : String(Math.round(S.gaz)), asti ? 'uyar' : '');
   $('#dolu').style.width = Math.min(100, S.gaz / 40.95) + '%'; $('#dolu').className = asti ? 'uyar' : '';

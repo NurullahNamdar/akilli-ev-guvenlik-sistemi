@@ -4,7 +4,7 @@ export const S = {
   bagli: false,
   durum: 'COZUK', neden: '', kalan: 0,
   kapi: 0, hareket: 0, gaz: 800, esik: 1400, isiniyor: 0,
-  servo: 0, wifi: null, panel: null,
+  servo: 90, wifi: null, panel: null,
   sonVeri: 0
 };
 const dinle = new Set();
@@ -27,7 +27,7 @@ export function satirCoz(satir) {
   return {
     durum: j.d, neden: j.n || '', kapi: j.k ? 1 : 0, hareket: j.p ? 1 : 0,
     gaz: +j.g || 0, esik: +j.e || 0, isiniyor: j.i ? 1 : 0,
-    servo: j.s < 0 ? 0 : +j.s, kalan: +j.t || 0, wifi: !!j.w, panel: !!j.m, sonVeri: Date.now()
+    servo: j.s < 0 ? 90 : +j.s, kalan: +j.t || 0, wifi: !!j.w, panel: !!j.m, sonVeri: Date.now()
   };
 }
 
@@ -183,19 +183,19 @@ function wifiKapat() {
 }
 
 // ---------------------------------------------------------------- servo hedefi (koddaki kuralın aynısı)
-export function servoHedefi(s, kapanmaPayi) {
+// Kapı hep kapalı durur, yalnızca gaz alarmında açılır. Gaz bitmeden çözülürse gaz bitene kadar açık kalır.
+export function servoHedefi(s) {
   if (s.durum === 'ALARM' && s.neden === 'GAZ') return 0;
-  if (s.durum === 'KURULU' || s.durum === 'ALARM') return 90;
-  if (s.durum === 'KURULUYOR' && s.kalan <= kapanmaPayi) return 90;
-  return 0;
+  if (s.servo < 45 && s.esik && s.gaz > s.esik - 200) return 0;
+  return 90;
 }
 
 // ---------------------------------------------------------------- deneme modu
 export const DENEME_SURE = 10;
-const D = { kurulma: 0, gazHedef: 800, elle: false, hareketBitis: 0, servo: 0 };
+const D = { kurulma: 0, gazHedef: 800, elle: false, hareketBitis: 0, servo: 90 };
 export function denemeBaslat() {
-  Object.assign(D, { kurulma: 0, gazHedef: 800, elle: false, hareketBitis: 0, servo: 0 });
-  guncelle({ kaynak: 'deneme', bagli: false, durum: 'COZUK', neden: '', kalan: 0, kapi: 1, hareket: 0, gaz: 800, esik: 1400, isiniyor: 0, servo: 0, wifi: null, panel: null });
+  Object.assign(D, { kurulma: 0, gazHedef: 800, elle: false, hareketBitis: 0, servo: 90 });
+  guncelle({ kaynak: 'deneme', bagli: false, durum: 'COZUK', neden: '', kalan: 0, kapi: 0, hareket: 0, gaz: 800, esik: 1400, isiniyor: 0, servo: 90, wifi: null, panel: null });
 }
 export const deneme = {
   kapi() { D.elle = !D.elle; },
@@ -211,8 +211,8 @@ export function adim() {
     if (k !== S.kalan) guncelle({ kalan: k });
   }
   if (S.kaynak === 'wifi') {
-    const h = servoHedefi(S, 5), fark = h - S.servo;
-    if (fark) S.servo += Math.sign(fark) * Math.min(Math.abs(fark), 66 * dt);
+    const h = servoHedefi(S), fark = h - S.servo;
+    if (fark) S.servo += Math.sign(fark) * Math.min(Math.abs(fark), 230 * dt);
     return;
   }
   if (S.kaynak !== 'deneme') return;
@@ -221,8 +221,8 @@ export function adim() {
     y.kalan = Math.max(0, Math.ceil(DENEME_SURE - (simdi - D.kurulma) / 1000));
     if (simdi - D.kurulma >= DENEME_SURE * 1000) y.durum = 'KURULU';
   }
-  const h = servoHedefi({ ...S, ...y }, 5), fark = h - S.servo;
-  if (fark) y.servo = S.servo + Math.sign(fark) * Math.min(Math.abs(fark), 66 * dt);
+  const h = servoHedefi({ ...S, ...y }), fark = h - S.servo;
+  if (fark) y.servo = S.servo + Math.sign(fark) * Math.min(Math.abs(fark), 230 * dt);
   const servo = y.servo ?? S.servo;
   const kapi = (servo < 72 || D.elle) ? 1 : 0;
   if (kapi !== S.kapi) { y.kapi = kapi; if (kapi && (y.durum || S.durum) === 'KURULU') { y.durum = 'ALARM'; y.neden = 'KAPI'; } }

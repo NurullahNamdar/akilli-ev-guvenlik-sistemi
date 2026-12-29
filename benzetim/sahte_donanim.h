@@ -15,7 +15,12 @@ void (*isr[40])();
 unsigned long millis() { return T; }
 void delay(unsigned long d) { T += d; }
 int digitalRead(int p) { return pinv.count(p) ? pinv[p] : 0; }
-void digitalWrite(int, int) {}
+bool servoSinyali = false;
+double servoAcisi = 0;  // 0 = kapali, 90 = acik (olculen: 20 darbe = 90 derece)
+int servoDarbe = 0;
+void digitalWrite(int p, int v) {
+  if (p == 13) servoSinyali = v;
+}
 int analogRead(int) { return gazv; }
 void pinMode(int, int) {}
 void tone(int, unsigned) {}
@@ -131,3 +136,9 @@ void Servo::write(int a) {
   sv = a;
 }
 std::map<std::string, int> nvs;  // Preferences (kalici hafiza) yerine
+void delayMicroseconds(unsigned us) {
+  if (servoSinyali) {
+    servoAcisi += (1500.0 - us) / 150.0 * 4.5;
+    servoDarbe++;
+  }
+}

@@ -9,7 +9,8 @@ ESP32 ile hareketi, kapıyı ve gazı izleyen, tehlikede siren çalıp Telegram'
 ## Özellikler
 
 - Hareket (HC-SR501), kapı (MC-38) ve gaz (MQ-2) algılama
-- Siren, RGB durum ışığı, OLED ekran, kapıyı açıp kapatan servo
+- Siren, RGB durum ışığı, OLED ekran
+- Kapı normalde kapalı durur, gaz alarmında servo kapıyı kendiliğinden açar
 - Adafruit IO paneli (MQTT) ile izleme ve KUR / COZ komutları
 - Telegram botu: `/kur`, `/coz`, `/durum`
 - Wi-Fi yokken olayları flaş bellekte saklama, bağlantı gelince gönderme
@@ -34,7 +35,7 @@ ESP32 ile hareketi, kapıyı ve gazı izleyen, tehlikede siren çalıp Telegram'
 | MQ-2 analog çıkış (gerilim bölücüyle) | GPIO34 |
 | Buton | GPIO4 |
 | Buzzer (2N2222A üzerinden) | GPIO23 |
-| Servo (SG90, 180°) | GPIO13 |
+| Servo (sürekli dönen, 360°) | GPIO13 |
 | RGB LED: kırmızı, yeşil, mavi | GPIO25, 33, 32 |
 | OLED: SDA, SCL | GPIO21, 22 |
 
@@ -47,14 +48,21 @@ Sensörler ve servo 5 V adaptörden, ESP32 USB'den beslenir. İki kaynağın yal
 1. Arduino IDE'de kart olarak **ESP32 Dev Module**, Partition Scheme olarak **Huge APP (3MB No OTA/1MB SPIFFS)** seçin.
 2. Kütüphane Yöneticisi'nden şunları kurun: Adafruit MQTT Library, UniversalTelegramBot, ArduinoJson, Adafruit GFX, Adafruit SSD1306, ESP32Servo.
 3. `AlarmUclusu_Maket.ino` dosyasının başındaki `BURAYA_...` yazan yerlere kendi Wi-Fi, Adafruit IO ve Telegram bilgilerinizi yazın. **Bu bilgileri depoya yüklemeyin.**
-4. Önce adaptörü, sonra USB'yi takın ve kodu yükleyin. MQ-2'nin ısınması 60 saniye sürer.
-5. 3B görünüm için Seri Port Ekranı'nı kapatın, `canli_3b/AlarmUclusu_Canli_3D.html` dosyasını Chrome'da açıp **USB ile bağlan** deyin.
+4. Servoyu takmadan önce kapıyı kapatın. Servo ilk komuta kadar dönmez.
+5. Önce adaptörü, sonra USB'yi takın ve kodu yükleyin. MQ-2'nin ısınması 60 saniye sürer.
+6. 3B görünüm için Seri Port Ekranı'nı kapatın, `canli_3b/AlarmUclusu_Canli_3D.html` dosyasını Chrome'da açıp **USB ile bağlan** deyin.
 
 ## Çalışma mantığı
 
 ![Durum diyagramı](gorseller/durum.png)
 
-Gaz, her durumdan ALARM'a geçirir. Çöz komutu, her durumdan ÇÖZÜK'e döndürür.
+Gaz, her durumdan ALARM'a geçirir. Çöz komutu, her durumdan ÇÖZÜK'e döndürür. Gaz dağılmadan çözülürse kapı, gaz bitene kadar açık kalır.
+
+## Servo ayarı
+
+Sürekli dönen servo açı komutu almaz, bu yüzden kapı adım adım hareket eder. Kodun başındaki `KAPI_ADIM` kapının kaç adımda açıldığını, `SERVO_HIZ` hızı belirler. Normal 180° servo için `SERVO_TIPI = 180` yapın.
+
+Seri Port Ekranı'ndan elle ayar: `a` bir adım açar, `k` bir adım kapatır, `s` "kapı şu an kapalı" demektir.
 
 ## Bilgisayar benzetimi
 
@@ -68,6 +76,7 @@ g++ -std=c++17 -O2 -w -I sahte_kutuphaneler benzetim.cpp -o benzetim && ./benzet
 | Hareket → alarm (1000 deneme) | en çok 47 ms |
 | Kapı açılması → alarm (1000 deneme) | en çok 116 ms |
 | Gaz 800 → 2600 → alarm | 2,02 s |
+| Kapının açılması (5 servo adımı) | 0,39 s |
 | Wi-Fi kesikken 5 olay | 5'i saklandı, 5'i iletildi |
 | 1 saat gürültülü temiz hava | 0 yanlış alarm |
 

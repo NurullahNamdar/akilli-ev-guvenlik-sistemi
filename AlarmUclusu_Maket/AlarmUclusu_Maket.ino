@@ -35,9 +35,16 @@ const int GAZ_TAVAN  = 3900;    // esik bundan yukari cikmaz (olcum siniri 4095)
 const int GAZ_HISTEREZIS = 200; // esigin bu kadar altina inince gaz "normal" sayilir
 const unsigned long CIKIS_SURESI = 30000;  // kurulunca cikis icin 30 sn
 const unsigned long GAZ_ISINMA   = 60000;  // MQ-2 ilk 60 sn isinir, alarm vermez
+const int  SERVO_TIPI  = 360;    // surekli donen servo = 360, normal SG90 = 180
+// --- 360 derecelik servo (Servo_360_Dene ile bulunan degerler) ---
+const int  KAPI_ADIM   = 5;      // kapi kac "a" adiminda tam aciliyor (5 a = yaklasik 90 derece)
+const int  SERVO_HIZ   = 150;    // denemede kullandiginiz hiz
+const bool YON_TERS    = false;  // acarken kapatma yonune donuyorsa true yapin
+const int  DUR_US      = 1500;   // servonun durma noktasi (mikrosaniye)
+const int  ADIM_DARBE  = 4;      // bir adim = 4 darbe (yaklasik 0,08 sn)
+// --- 180 derecelik servo ---
 const int KAPI_ACIK_ACI   = 0;   // servo bu acida kapiyi iter ve acar
 const int KAPI_KAPALI_ACI = 90;  // servo bu acida geri cekilir, lastik kapiyi kapatir
-const unsigned long KAPANMA_PAYI = 5000;  // sistem kurulmadan 5 sn once kapi kapanir
 const bool GAZDA_KAPI_AC = true; // gaz alarminda kapi acilsin (disari cikilabilsin)
 const bool CANLI_3D = true;      // USB'den canli 3D eve veri gonder (@{...} satirlari)
 const int SERVO_ADIM_MS = 15;   // servonun her derecede bekledigi sure (buyudukce yavaslar)
@@ -96,6 +103,11 @@ Preferences hafiza;                   // servonun son acisi kart kapansa da sakl
 Servo kilit;
 int servoAci = -1;                     // servonun su anki acisi (-1: henuz bilinmiyor)
 unsigned long sonServoAdim = 0;
+volatile int  servoKonum = 0;          // 360 servo: su an kac adim acik (0 = kapali)
+volatile int  servoIstenen = 0;        // 360 servo: gidilecek adim
+bool servoUygula = false;              // bir komut geldi, kapiyi duruma gore ayarla
+bool servoHazir  = false;              // ilk komuta kadar servo hic donmez
+unsigned long sonSeriZaman = 0;
 
 // --- Durumlar ---
 enum Durum { COZUK, KURULUYOR, KURULU, ALARM };
@@ -208,6 +220,7 @@ void durumDegistir(Durum yeni, const char* olay) {
     alarmNedeni[0] = '\0';
   }
   durum = yeni;
+  if (strcmp(olay, "Acilis") != 0) servoUygula = true;   // acilista servo donmez
   canliYenile = true;
   sonOlay = olay;
   ekranYenile = true;
@@ -260,6 +273,7 @@ void kur(const char* kaynak) {
 
 void coz(const char* kaynak) {
   if (durum != COZUK) durumDegistir(COZUK, kaynak);
+  else servoUygula = true;             // zaten cozukse kapi acik kaldiysa kapatir
 }
 
 // =====================================================================
@@ -278,8 +292,9 @@ void telegramMesajiIsle(int i) {
     if (durum == COZUK) telegramKomut = 1;
     else bot.sendMessage(CHAT_ID, String("Sistem zaten ") + durumAdi(durum), "");
   } else if (metin == "/coz" || metin == "/çöz") {
-    if (durum != COZUK) telegramKomut = 2;
-    else bot.sendMessage(CHAT_ID, "Sistem zaten çözük.", "");
+    bool zatenCozuk = (durum == COZUK);
+    telegramKomut = 2;                 // zaten cozukse kapi acik kaldiysa kapatir
+    if (zatenCozuk) bot.sendMessage(CHAT_ID, "Sistem zaten çözük.", "");
   } else if (metin == "/durum") {
     String cevap = String("ℹ️ Durum: ") + durumAdi(durum) +
                    "\n🚪 Kapı: " + (kapiAcik ? "AÇIK" : "kapalı") +
@@ -431,11 +446,74 @@ void agKontrol() {
 // =====================================================================
 //  SERVO VE CANLI 3D EV
 // =====================================================================
+// Kapi hep kapali durur. Yalnizca gaz alarminda acilir.
+// Gaz normale donmeden sistem cozulurse kapi, gaz bitene kadar acik kalir.
 int servoHedefi() {
-  if (durum == ALARM && GAZDA_KAPI_AC && strcmp(alarmNedeni, "GAZ") == 0) return KAPI_ACIK_ACI;
-  if (durum == KURULU || durum == ALARM) return KAPI_KAPALI_ACI;
-  if (durum == KURULUYOR && millis() - kurulmaZamani + KAPANMA_PAYI >= CIKIS_SURESI) return KAPI_KAPALI_ACI;
-  return KAPI_ACIK_ACI;
+  if (GAZDA_KAPI_AC && ((durum == ALARM && strcmp(alarmNedeni, "GAZ") == 0) || gazYuksek)) return KAPI_ACIK_ACI;
+  return KAPI_KAPALI_ACI;
+}
+
+// 360 derecelik servo: tek adim. Darbeler bitince sinyal kesilir ve servo durur.
+void servoAdimAt(int yon) {
+  int us = DUR_US - yon * SERVO_HIZ * (YON_TERS ? -1 : 1);
+  for (int i = 0; i < ADIM_DARBE; i++) {
+    digitalWrite(SERVO_PIN, HIGH);
+    delayMicroseconds(us);
+    digitalWrite(SERVO_PIN, LOW);
+    delay(18);
+  }
+}
+
+// Istenen konuma kadar adim atar, sonra durur. Hareket yoksa hicbir sinyal gondermez.
+void servoKonumaGit() {
+  bool dondu = false;
+  while (servoKonum != servoIstenen) {
+    int yon = (servoIstenen > servoKonum) ? 1 : -1;
+    servoAdimAt(yon);
+    servoKonum = servoKonum + yon;
+    dondu = true;
+  }
+  if (dondu) {
+    hafiza.putInt("adim", servoKonum);
+    canliYenile = true;
+    Serial.print("Servo durdu. Konum: ");
+    Serial.print((int)servoKonum);
+    Serial.println(" adim");
+  }
+}
+
+// Ayri gorev: internet yavaslasa bile servo tam adiminda durur, ana dongu beklemez
+void servoGorevi(void*) {
+  for (;;) {
+    servoKonumaGit();
+    vTaskDelay(pdMS_TO_TICKS(20));
+  }
+}
+
+// 3D ev icin aci: 0 = acik, 90 = kapali, -1 = servo yok
+int servoGorunenAci() {
+  if (!SERVO_VAR || SERVO_TIPI != 360) return servoAci;
+  return constrain(90 - servoKonum * 90 / KAPI_ADIM, 0, 90);
+}
+
+// Elle ayar (Seri Port Ekrani): a = bir adim ac, k = bir adim kapat, s = kapi su an kapali
+bool servoElleKomut(const String& m) {
+  if (!SERVO_VAR || SERVO_TIPI != 360 || m.length() == 0) return false;
+  const char* c = m.c_str();
+  int fark = 0;
+  for (int i = 0; c[i]; i++) {
+    if (c[i] == 'a')      fark++;
+    else if (c[i] == 'k') fark--;
+    else if (c[i] == 's' && c[1] == 0) {
+      servoKonum = 0;
+      servoIstenen = 0;
+      hafiza.putInt("adim", 0);
+      Serial.println("Servo sayaci sifirlandi (kapi kapali)");
+      return true;
+    } else return false;
+  }
+  servoIstenen = servoIstenen + fark;
+  return true;
 }
 
 // Tek satir gonderir: @{"d":"KURULU","n":"","k":0,"p":0,"g":812,"e":1412,...}
@@ -447,23 +525,30 @@ void canliGonder() {
            "@{\"d\":\"%s\",\"n\":\"%s\",\"k\":%d,\"p\":%d,\"g\":%d,\"e\":%d,\"i\":%d,\"s\":%d,\"t\":%d,\"w\":%d,\"m\":%d}",
            durum == ALARM ? "ALARM" : durumAdi(durum), alarmNedeni,
            kapiAcik ? 1 : 0, digitalRead(PIR), (int)gazDeger, (int)GAZ_ESIK,
-           millis() < GAZ_ISINMA ? 1 : 0, servoAci, kalan,
+           millis() < GAZ_ISINMA ? 1 : 0, servoGorunenAci(), kalan,
            WiFi.status() == WL_CONNECTED ? 1 : 0, mqtt.connected() ? 1 : 0);
   Serial.println(j);
+}
+
+void seriKomutUygula() {
+  seriKomut.trim();
+  if (!servoElleKomut(seriKomut)) {
+    seriKomut.toUpperCase();
+    if (seriKomut == "KUR")      kur("PC: kur");
+    else if (seriKomut == "COZ") coz("PC: coz");
+  }
+  seriKomut = "";
 }
 
 void seriKomutOku() {
   while (Serial.available()) {
     char c = (char)Serial.read();
-    if (c == '\n' || c == '\r') {
-      seriKomut.trim();
-      if (seriKomut == "KUR")      kur("PC: kur");
-      else if (seriKomut == "COZ") coz("PC: coz");
-      seriKomut = "";
-    } else if (seriKomut.length() < 16) {
-      seriKomut += c;
-    }
+    sonSeriZaman = millis();
+    if (c == '\n' || c == '\r')         seriKomutUygula();
+    else if (seriKomut.length() < 16)   seriKomut += c;
   }
+  // Satir sonu gonderilmediyse 0,3 sn sonra yine de uygula
+  if (seriKomut.length() > 0 && millis() - sonSeriZaman > 300) seriKomutUygula();
 }
 
 // =====================================================================
@@ -515,6 +600,8 @@ void ekranGuncelle() {
 //  KURULUM
 // =====================================================================
 void setup() {
+  pinMode(SERVO_PIN, OUTPUT);
+  digitalWrite(SERVO_PIN, LOW);        // servo sinyali kapali: acilista donmez
   Serial.begin(115200);
 
   pinMode(PIR, INPUT);
@@ -536,8 +623,15 @@ void setup() {
 
   if (SERVO_VAR) {
     hafiza.begin("servo", false);
-    kilit.setPeriodHertz(50);
-    kilit.attach(SERVO_PIN, 500, 2400);
+    if (SERVO_TIPI == 360) {
+      // Kapi kapaliysa konum 0, aciksa son kayitli konum
+      servoKonum = kapiOku() ? hafiza.getInt("adim", KAPI_ADIM) : 0;
+      servoIstenen = servoKonum;
+      xTaskCreatePinnedToCore(servoGorevi, "servo", 4096, NULL, 2, NULL, 1);
+    } else {
+      kilit.setPeriodHertz(50);
+      kilit.attach(SERVO_PIN, 500, 2400);
+    }
   }
 
   ses(2000); delay(150); ses(0);
@@ -652,9 +746,18 @@ void loop() {
   digitalWrite(LED_B, b);
   ses(durum == ALARM ? (yavas ? 1800 : 1200) : 0);
 
-  // Servo: evdeyken kapi acik durur, kurulmadan 5 sn once kapanir.
-  // Hirsiz alarminda kapali kalir, gaz alarminda acilir.
-  if (SERVO_VAR) {
+  // Servo: kapi normalde kapali durur, gaz alarminda acilir.
+  // Gaz bitip sistem cozulunce yeniden kapanir.
+  if (SERVO_VAR && SERVO_TIPI == 360) {
+    // Hedef yalnizca degisince verilir, donme isini servoGorevi yapar
+    static int sonHedef = -1;
+    if (servoUygula) { servoUygula = false; servoHazir = true; sonHedef = -1; }
+    int hedef = (servoHedefi() == KAPI_ACIK_ACI) ? KAPI_ADIM : 0;
+    if (servoHazir && hedef != sonHedef) {
+      sonHedef = hedef;
+      servoIstenen = hedef;
+    }
+  } else if (SERVO_VAR) {
     int hedef = servoHedefi();
     if (servoAci < 0) {                       // acilista son bilinen acidan basla, yavasca git
       servoAci = hafiza.getInt("aci", hedef);
