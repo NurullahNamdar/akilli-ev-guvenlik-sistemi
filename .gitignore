@@ -1,0 +1,8 @@
+# Gerçek Wi-Fi, Adafruit IO ve Telegram bilgileri depoya yüklenmez
+*_gizli.ino
+sifreler.h
+# Derleme çıktıları
+build/
+node_modules/
+benzetim/benzetim
+benzetim/*.csv
