@@ -52,6 +52,19 @@ Sensörler ve servo 5 V adaptörden, ESP32 USB'den beslenir. İki kaynağın yal
 5. Önce adaptörü, sonra USB'yi takın ve kodu yükleyin. MQ-2'nin ısınması 60 saniye sürer.
 6. 3B görünüm için Seri Port Ekranı'nı kapatın, `canli_3b/AlarmUclusu_Canli_3D.html` dosyasını Chrome'da açıp **USB ile bağlan** deyin.
 
+## 3B sayfadaki düğmeler
+
+Sayfa ESP32'ye USB veya Wi-Fi ile bağlıyken düğmeler gerçek sistemi çalıştırır:
+
+| Düğme | Karta giden komut |
+|---|---|
+| Sistemi kur / çöz | `KUR`, `COZ` |
+| Kapıyı aç / kapat | `AC`, `KAPAT` |
+| Hareketi dene | `HAREKET` |
+| Dumanı dene / kes | `DUMAN+`, `DUMAN-` (en çok 1 dakika) |
+
+Deneme alarmları Telegram'da "düğmeyle deneme" notuyla görünür, sensör ölçümü yerine geçmez. Gaz varken kapı düğmeyle kapatılamaz.
+
 ## Çalışma mantığı
 
 ![Durum diyagramı](gorseller/durum.png)

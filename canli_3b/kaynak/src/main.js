@@ -1,4 +1,4 @@
-import { S, degisince, usbDestek, usbBaglan, wifiBaglan, denemeBaslat, deneme, adim, komut, hepsiniKapat, satirCoz, guncelle } from './veri.js';
+import { S, degisince, usbDestek, usbBaglan, wifiBaglan, denemeBaslat, deneme, canliTest, adim, komut, hepsiniKapat, satirCoz, guncelle } from './veri.js';
 import { evKur } from './ev.js';
 const $ = s => document.querySelector(s);
 let ev;
@@ -29,7 +29,7 @@ function panelCiz() {
   yazi($('#durum span'), S.durum === 'KURULUYOR' ? `${S.kalan} saniye kaldı. Evden çıkın.` : S.durum === 'ALARM' ? (NEDEN[S.neden] || 'Alarm çalıyor.') : alt);
   const canli = S.kaynak !== 'deneme', kopuk = canli && !S.bagli;
   $('#kur').disabled = S.durum !== 'COZUK' || kopuk; $('#coz').disabled = S.durum === 'COZUK' || kopuk;
-  $('#dene').hidden = canli; $('#kes').hidden = !canli;
+  $('#kes').hidden = !canli;
   const deger = (id, t, c) => { yazi($(id), t); $(id).className = c; };
   deger('#sKapi', S.kapi ? 'Açık' : 'Kapalı', S.kapi && S.durum !== 'COZUK' && S.durum !== 'KURULUYOR' ? 'uyar' : '');
   deger('#sHar', S.hareket ? 'Hareket var' : 'Yok', S.hareket ? 'uyar' : '');
@@ -38,8 +38,12 @@ function panelCiz() {
   deger('#sGaz', S.isiniyor ? 'Isınıyor' : String(Math.round(S.gaz)), asti ? 'uyar' : '');
   $('#dolu').style.width = Math.min(100, S.gaz / 40.95) + '%'; $('#dolu').className = asti ? 'uyar' : '';
   $('#esik').hidden = !esik || !!S.isiniyor; $('#esik').style.left = esik / 40.95 + '%'; yazi($('#esik i'), 'alarm sınırı ' + Math.round(esik));
-  yazi($('#dKapi'), deneme.elle() ? 'Kapıyı bırak' : 'Kapıyı elle aç');
-  yazi($('#dGaz'), deneme.gazVar() ? 'Dumanı kes' : 'Mutfağa duman ver');
+  yazi($('#deneBas'), canli ? 'Gerçek evi kullanın' : 'Deneyin');
+  yazi($('#dKapi'), canli ? (canliTest.kapiAcikMi() ? 'Kapıyı kapat' : 'Kapıyı aç') : deneme.elle() ? 'Kapıyı bırak' : 'Kapıyı elle aç');
+  yazi($('#dHar'), canli ? 'Hareketi dene' : 'Evde yürü');
+  yazi($('#dGaz'), (canli ? S.testDuman : deneme.gazVar()) ? 'Dumanı kes' : canli ? 'Dumanı dene' : 'Mutfağa duman ver');
+  for (const d of document.querySelectorAll('#dene button')) d.disabled = canli && (kopuk || !S.sonVeri);
+  $('#ayar').hidden = S.kaynak !== 'usb';
 }
 degisince((s, e) => {
   if (s.kaynak !== e.kaynak) { $('#gunluk').replaceChildren(); return; }
@@ -59,7 +63,33 @@ $('#bakis').onclick = e => e.target.dataset.b && bakSec(e.target.dataset.b);
 $('#cati').onclick = e => e.target.dataset.c && catiSec(e.target.dataset.c);
 
 $('#kur').onclick = () => komut('KUR'); $('#coz').onclick = () => komut('COZ');
-$('#dKapi').onclick = () => deneme.kapi(); $('#dHar').onclick = () => deneme.hareket(); $('#dGaz').onclick = () => deneme.gaz();
+// Kısa bilgi: 6 saniye sonra bağlantı durumuna döner
+let bilgi = 0;
+const bildir = (m, tur) => { mesaj(m, tur); clearTimeout(bilgi); bilgi = setTimeout(() => { if (S.kaynak !== 'deneme' && S.bagli && $('#mesaj').textContent === m) mesaj('Bağlı. Ev canlı.', 'iyi'); }, 6000); };
+// Bağlıyken düğmeler gerçek sistemi çalıştırır, bağlı değilken yalnızca ekrandaki evi
+const engel = () => {   // karttaki kod bu komutu bilmiyorsa söyle
+  if (S.kaynak === 'usb' && !S.adim) { bildir('Bu düğme için ESP32\'ye son AlarmUclusu_Maket kodunu yükleyin.', 'uyari'); return true; }
+  return false;
+};
+const motorYok = () => { if (!S.motorYok) return false; bildir('Kapı motoru kodda kapalı. SERVO_VAR değerini true yapıp yeniden yükleyin.', 'uyari'); return true; };
+$('#dKapi').onclick = () => {
+  if (S.kaynak === 'deneme') return deneme.kapi();
+  if (motorYok()) return;
+  if (canliTest.kapiAcikMi() && canliTest.gazVar()) return bildir('Duman varken kapı kapatılmaz. Önce duman bitsin.', 'uyari');
+  bildir(canliTest.kapiAcikMi() ? 'Kapı kapanıyor.' : 'Kapı açılıyor.', 'iyi'); canliTest.kapi();
+};
+$('#dHar').onclick = () => {
+  if (S.kaynak === 'deneme') return deneme.hareket();
+  if (engel()) return;
+  bildir(S.durum === 'KURULU' ? 'Hareket denemesi gönderildi.' : 'Hareket denemesi gönderildi. Alarm için önce sistemi kurun.', S.durum === 'KURULU' ? 'iyi' : 'uyari'); canliTest.hareket();
+};
+$('#dGaz').onclick = () => {
+  if (S.kaynak === 'deneme') return deneme.gaz();
+  if (engel()) return;
+  if (S.isiniyor && !S.testDuman) return bildir('Duman sensörü ısınıyor. Bir dakika bekleyip yeniden deneyin.', 'uyari');
+  bildir(S.testDuman ? 'Duman denemesi bitti.' : 'Duman denemesi başladı. Alarm birkaç saniye içinde çalar.', 'iyi'); canliTest.gaz();
+};
+$('#ayar').onclick = e => { const h = e.target.dataset.h; if (!h || motorYok()) return; canliTest.ayar(h); bildir({ a: 'Kapı bir adım açıldı.', k: 'Kapı bir adım kapandı.', s: 'Kapının şu anki yeri kapalı olarak kaydedildi.' }[h], 'iyi'); };
 $('#usb').onclick = async () => { await hepsiniKapat(); if (S.kaynak !== 'deneme') denemeBaslat(); mesaj('Açılan pencereden ESP32\'nin portunu seçin.'); try { await usbBaglan(mesaj); if (S.bagli && !S.sonVeri) mesaj('Bağlandı, karttan veri bekleniyor…'); } catch (e) { mesaj(e.message, 'hata'); } };
 $('#wifiAc').onclick = () => { const f = $('#wifi'); f.hidden = !f.hidden; $('#wifiAc').setAttribute('aria-expanded', !f.hidden); if (!f.hidden) $('#ka').focus(); };
 $('#wifi').onsubmit = async e => {

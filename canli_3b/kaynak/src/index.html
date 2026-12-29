@@ -30,6 +30,7 @@ h2{font-size:15px;font-weight:700;margin:0 0 8px}
 #esik i{position:absolute;top:18px;right:0;transform:translateX(50%);font-style:normal;font-size:13px;white-space:nowrap;color:var(--soluk)}
 #mesaj{margin:8px 0 0;font-size:14px;color:var(--soluk)}
 #mesaj.iyi{color:#1c7d57}#mesaj.hata{color:#b3261e}#mesaj.uyari{color:#8a5a00}
+#ayar{margin-top:10px;font-size:14px}#ayar summary{cursor:pointer;padding:8px 0;color:var(--soluk)}#ayar p{margin:0 0 8px;color:var(--soluk)}
 #wifi{margin-top:10px;display:grid;gap:8px}#wifi[hidden]{display:none}
 #wifi label{display:grid;gap:3px;font-size:14px}
 #wifi input{border:1px solid var(--cizgi);border-radius:7px;padding:8px 10px;background:#fff;width:100%;min-height:40px}
@@ -67,9 +68,11 @@ h2{font-size:15px;font-weight:700;margin:0 0 8px}
     <p id="mesaj" role="status">Şu an deneme modundasınız. Aşağıdaki düğmelerle evi deneyin.</p>
     <button id="kes" hidden style="margin-top:8px;width:100%">Bağlantıyı kes, denemeye dön</button>
   </section>
-  <section id="dene"><h2>Deneyin</h2><div class="ikili">
+  <section id="dene"><h2 id="deneBas">Deneyin</h2><div class="ikili">
     <button id="dKapi">Kapıyı elle aç</button><button id="dHar">Evde yürü</button>
-    <button id="dGaz" style="grid-column:1/-1">Mutfağa duman ver</button></div></section>
+    <button id="dGaz" style="grid-column:1/-1">Mutfağa duman ver</button></div>
+    <details id="ayar" hidden><summary>Kapı tam kapanmıyorsa</summary><p>Kapıyı adım adım tam kapalı yere getirin, sonra kaydedin.</p>
+      <div class="ikili"><button data-h="a">Biraz aç</button><button data-h="k">Biraz kapat</button><button data-h="s" style="grid-column:1/-1">Kapı şu an kapalı, kaydet</button></div></details></section>
   <section><h2>Sensörler</h2>
     <div class="satir"><span>Kapı sensörü</span><b id="sKapi"></b></div>
     <div class="satir"><span>Hareket sensörü</span><b id="sHar"></b></div>

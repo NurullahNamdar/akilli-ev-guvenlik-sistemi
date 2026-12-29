@@ -4,7 +4,7 @@ export const S = {
   bagli: false,
   durum: 'COZUK', neden: '', kalan: 0,
   kapi: 0, hareket: 0, gaz: 800, esik: 1400, isiniyor: 0,
-  servo: 90, wifi: null, panel: null,
+  servo: 90, wifi: null, panel: null, adim: 0, testDuman: 0, kapiElle: false, motorYok: false,
   sonVeri: 0
 };
 const dinle = new Set();
@@ -27,7 +27,7 @@ export function satirCoz(satir) {
   return {
     durum: j.d, neden: j.n || '', kapi: j.k ? 1 : 0, hareket: j.p ? 1 : 0,
     gaz: +j.g || 0, esik: +j.e || 0, isiniyor: j.i ? 1 : 0,
-    servo: j.s < 0 ? 90 : +j.s, kalan: +j.t || 0, wifi: !!j.w, panel: !!j.m, sonVeri: Date.now()
+    servo: j.s < 0 ? 90 : +j.s, motorYok: j.s < 0, kalan: +j.t || 0, wifi: !!j.w, panel: !!j.m, adim: +j.a || 0, testDuman: j.x ? 1 : 0, sonVeri: Date.now()
   };
 }
 
@@ -43,7 +43,7 @@ export async function usbBaglan(mesaj) {
   catch { throw new Error('Port açılamadı. Arduino IDE\'deki Seri Port Ekranı\'nı kapatıp tekrar deneyin.'); }
   port = p; usbAcik = true;
   try { await p.setSignals({ dataTerminalReady: false, requestToSend: false }); } catch {}
-  guncelle({ kaynak: 'usb', bagli: true, sonVeri: 0 });
+  guncelle({ kaynak: 'usb', bagli: true, sonVeri: 0, adim: 0, testDuman: 0, kapiElle: false, motorYok: false });
   usbOku(p, mesaj);
 }
 async function usbOku(p, mesaj) {
@@ -51,7 +51,7 @@ async function usbOku(p, mesaj) {
   let tampon = '', veriGeldi = false;
   const basla = Date.now();
   let uyari = false;
-  const bekci = setInterval(() => {
+  const nobetci = setInterval(() => {
     if (!veriGeldi && !uyari && Date.now() - basla > 6000) {
       uyari = true;
       mesaj('Kart bağlı ama 3D verisi gelmiyor. ESP32\'ye AlarmUclusu_Maket kodunu yükleyin.', 'uyari');
@@ -75,7 +75,7 @@ async function usbOku(p, mesaj) {
       } finally { okuyucu.releaseLock(); okuyucu = null; }
     }
   } catch { /* kablo çekildi */ }
-  clearInterval(bekci);
+  clearInterval(nobetci);
   if (usbAcik) { usbAcik = false; port = null; guncelle({ bagli: false }); mesaj('USB bağlantısı koptu. Kabloyu takıp tekrar bağlanın.', 'hata'); }
 }
 async function usbKapat() {
@@ -152,7 +152,7 @@ export async function wifiBaglan(kullanici, anahtar, mesaj, adresler) {
     ? 'Adafruit girişi reddetti. Kullanıcı adını ve Active Key\'i kontrol edin (büyük/küçük harf önemli).'
     : 'Adafruit\'e ulaşılamadı. Bilgisayarın internetini kontrol edin.');
   wifiKullanici = kullanici; wifiAcik = true;
-  guncelle({ kaynak: 'wifi', bagli: true, sonVeri: Date.now(), wifi: true, panel: true, isiniyor: 0, esik: 0 });
+  guncelle({ kaynak: 'wifi', bagli: true, sonVeri: Date.now(), wifi: true, panel: true, isiniyor: 0, esik: 0, adim: 0, testDuman: 0, kapiElle: false, motorYok: false, servo: 90 });
   const govde = [0, 1];
   for (const f of FEEDLER) govde.push(...metin(`${kullanici}/feeds/${f}`), 0);
   ws.send(paket(0x82, govde));
@@ -165,9 +165,10 @@ export function wifiMesaj(feed, yuk) {
   const y = { sonVeri: Date.now() };
   if (feed === 'durum') {
     const m = yuk.toUpperCase();
-    if (m.startsWith('ALARM')) { y.durum = 'ALARM'; y.neden = m.split('-')[1] || ''; }
+    if (m.startsWith('ALARM')) { y.durum = 'ALARM'; y.neden = m.split('-')[1] || ''; if (y.neden !== 'KAPI') y.kapiElle = false; }
     else if (['COZUK', 'KURULUYOR', 'KURULU'].includes(m)) {
-      y.durum = m; y.neden = '';
+      y.durum = m; y.neden = ''; y.kapiElle = false;
+      if (m === 'COZUK') y.testDuman = 0;
       if (m === 'KURULUYOR') kurulmaAni = Date.now();
     } else return;
   } else if (feed === 'kapi') y.kapi = +yuk ? 1 : 0;
@@ -185,6 +186,7 @@ function wifiKapat() {
 // ---------------------------------------------------------------- servo hedefi (koddaki kuralın aynısı)
 // Kapı hep kapalı durur, yalnızca gaz alarmında açılır. Gaz bitmeden çözülürse gaz bitene kadar açık kalır.
 export function servoHedefi(s) {
+  if (s.kapiElle) return 0;
   if (s.durum === 'ALARM' && s.neden === 'GAZ') return 0;
   if (s.servo < 45 && s.esik && s.gaz > s.esik - 200) return 0;
   return 90;
@@ -195,13 +197,37 @@ export const DENEME_SURE = 10;
 const D = { kurulma: 0, gazHedef: 800, elle: false, hareketBitis: 0, servo: 90 };
 export function denemeBaslat() {
   Object.assign(D, { kurulma: 0, gazHedef: 800, elle: false, hareketBitis: 0, servo: 90 });
-  guncelle({ kaynak: 'deneme', bagli: false, durum: 'COZUK', neden: '', kalan: 0, kapi: 0, hareket: 0, gaz: 800, esik: 1400, isiniyor: 0, servo: 90, wifi: null, panel: null });
+  guncelle({ kaynak: 'deneme', bagli: false, durum: 'COZUK', neden: '', kalan: 0, kapi: 0, hareket: 0, gaz: 800, esik: 1400, isiniyor: 0, servo: 90, wifi: null, panel: null, adim: 0, testDuman: 0, kapiElle: false, motorYok: false });
 }
 export const deneme = {
   kapi() { D.elle = !D.elle; },
   hareket() { D.hareketBitis = Date.now() + 3000; if (S.durum === 'KURULU') guncelle({ hareket: 1, durum: 'ALARM', neden: 'HAREKET' }); },
   gaz() { D.gazHedef = D.gazHedef > 1000 ? 800 : 2700; },
   gazVar: () => D.gazHedef > 1000, elle: () => D.elle
+};
+// Gerçek sistem bağlıyken aynı düğmeler onu çalıştırır (USB veya Wi-Fi)
+let kapiKilit = 0;
+export const canliTest = {
+  kapiAcikMi: () => S.servo < 45,
+  gazVar: () => (S.durum === 'ALARM' && S.neden === 'GAZ') || !!(S.esik && S.gaz > S.esik - 200),
+  kapi() {
+    if (Date.now() < kapiKilit) return;
+    kapiKilit = Date.now() + 1200;
+    const ac = S.servo >= 45;
+    if (S.kaynak === 'usb' && !S.adim) return komut((ac ? 'a' : 'k').repeat(5));   // eski kod yalnızca adım bilir
+    if (S.kaynak === 'wifi') guncelle({ kapiElle: ac });
+    return komut(ac ? 'AC' : 'KAPAT');
+  },
+  hareket() {
+    if (S.kaynak === 'wifi') { guncelle({ hareket: 1 }); setTimeout(() => S.kaynak === 'wifi' && guncelle({ hareket: 0 }), 3000); }
+    return komut('HAREKET');
+  },
+  gaz() {
+    const ac = !S.testDuman;
+    if (S.kaynak === 'wifi') { guncelle({ testDuman: ac ? 1 : 0 }); if (ac) setTimeout(() => S.kaynak === 'wifi' && guncelle({ testDuman: 0 }), 60000); }
+    return komut(ac ? 'DUMAN+' : 'DUMAN-');
+  },
+  ayar: h => komut(h)   // a: bir adım aç, k: bir adım kapat, s: kapı şu an kapalı
 };
 let sonAdim = Date.now();
 export function adim() {

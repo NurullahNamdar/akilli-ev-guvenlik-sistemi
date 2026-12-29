@@ -109,6 +109,11 @@ bool servoUygula = false;              // bir komut geldi, kapiyi duruma gore ay
 bool servoHazir  = false;              // ilk komuta kadar servo hic donmez
 unsigned long sonSeriZaman = 0;
 
+// --- 3D sayfadaki dugmeler ---
+bool kapiElle = false;                 // kapi dugmeyle acildi
+unsigned long testDumanBitis = 0;      // bu ana kadar gaz degeri yuksekmis gibi okunur
+unsigned long testHareketBitis = 0;
+
 // --- Durumlar ---
 enum Durum { COZUK, KURULUYOR, KURULU, ALARM };
 volatile Durum durum = COZUK;
@@ -220,7 +225,11 @@ void durumDegistir(Durum yeni, const char* olay) {
     alarmNedeni[0] = '\0';
   }
   durum = yeni;
-  if (strcmp(olay, "Acilis") != 0) servoUygula = true;   // acilista servo donmez
+  // Acilista servo donmez. Kapi alarminda da kipirdamaz, acilan kapi /coz ile kapanir.
+  if (strcmp(olay, "Acilis") != 0 && strcmp(olay, "Kapi acildi!") != 0) {
+    servoUygula = true;
+    kapiElle = false;
+  }
   canliYenile = true;
   sonOlay = olay;
   ekranYenile = true;
@@ -243,11 +252,13 @@ void durumDegistir(Durum yeni, const char* olay) {
       break;
     case ALARM:
       if (strcmp(olay, "GAZ!") == 0)
-        snprintf(m, sizeof(m), "🔥 GAZ ALARMI! Duman/gaz algılandı (değer: %d).", (int)gazDeger);
+        snprintf(m, sizeof(m), "🔥 GAZ ALARMI! Duman/gaz algılandı (değer: %d).%s", (int)gazDeger,
+                 millis() < testDumanBitis ? " (düğmeyle deneme)" : "");
       else if (strcmp(olay, "Kapi acildi!") == 0)
         snprintf(m, sizeof(m), "🚪 ALARM! Kapı açıldı!");
       else
-        snprintf(m, sizeof(m), "🚨 ALARM! Hareket algılandı!");
+        snprintf(m, sizeof(m), "🚨 ALARM! Hareket algılandı!%s",
+                 millis() < testHareketBitis ? " (düğmeyle deneme)" : "");
       break;
     default:
       if (strcmp(olay, "Acilis") == 0)
@@ -272,6 +283,7 @@ void kur(const char* kaynak) {
 }
 
 void coz(const char* kaynak) {
+  testDumanBitis = 0;                  // duman denemesi de biter
   if (durum != COZUK) durumDegistir(COZUK, kaynak);
   else servoUygula = true;             // zaten cozukse kapi acik kaldiysa kapatir
 }
@@ -371,6 +383,29 @@ void telegramGorevi(void* parametre) {
 }
 
 // =====================================================================
+//  3D SAYFADAN VE PANELDEN GELEN KOMUTLAR
+// =====================================================================
+int servoHedefi();
+
+void kapiKomut(bool ac) {
+  if (!SERVO_VAR) { Serial.println("SERVO_VAR false, kapi motoru kapali"); return; }
+  if (!ac && servoHedefi() == KAPI_ACIK_ACI) { Serial.println("Gaz varken kapi kapatilmaz"); return; }
+  kapiElle = ac;
+  if (SERVO_TIPI == 360) servoIstenen = ac ? KAPI_ADIM : 0;
+}
+
+// KUR, COZ, AC, KAPAT, HAREKET (deneme), DUMAN+ / DUMAN- (deneme)
+void komutIsle(const String& k, bool panel) {
+  if (k == "KUR")          kur(panel ? "Panel: kur" : "PC: kur");
+  else if (k == "COZ")     coz(panel ? "Panel: coz" : "PC: coz");
+  else if (k == "AC")      kapiKomut(true);
+  else if (k == "KAPAT")   kapiKomut(false);
+  else if (k == "HAREKET") { testHareketBitis = millis() + 3000; hareketVar = true; }
+  else if (k == "DUMAN+")  testDumanBitis = millis() + 60000;   // en cok 1 dk surer
+  else if (k == "DUMAN-")  testDumanBitis = 0;
+}
+
+// =====================================================================
 //  ADAFRUIT IO
 // =====================================================================
 void agKontrol() {
@@ -402,8 +437,7 @@ void agKontrol() {
       komut.toUpperCase();
       Serial.print("Panelden komut: ");
       Serial.println(komut);
-      if (komut == "KUR")      kur("Panel: kur");
-      else if (komut == "COZ") coz("Panel: coz");
+      komutIsle(komut, true);
     }
   }
 
@@ -516,17 +550,24 @@ bool servoElleKomut(const String& m) {
   return true;
 }
 
+// Gaz degeri. Duman testi aciksa sensor yerine esigin ustunde bir deger verir.
+int gazOku() {
+  if (millis() < testDumanBitis) return min((int)GAZ_ESIK + 1200, 4095);
+  return analogRead(GAZ);
+}
+
 // Tek satir gonderir: @{"d":"KURULU","n":"","k":0,"p":0,"g":812,"e":1412,...}
 void canliGonder() {
   unsigned long gecen = millis() - kurulmaZamani;
   int kalan = (durum == KURULUYOR && gecen < CIKIS_SURESI) ? (int)((CIKIS_SURESI - gecen + 999) / 1000) : 0;
   char j[200];
   snprintf(j, sizeof(j),
-           "@{\"d\":\"%s\",\"n\":\"%s\",\"k\":%d,\"p\":%d,\"g\":%d,\"e\":%d,\"i\":%d,\"s\":%d,\"t\":%d,\"w\":%d,\"m\":%d}",
+           "@{\"d\":\"%s\",\"n\":\"%s\",\"k\":%d,\"p\":%d,\"g\":%d,\"e\":%d,\"i\":%d,\"s\":%d,\"t\":%d,\"w\":%d,\"m\":%d,\"a\":%d,\"x\":%d}",
            durum == ALARM ? "ALARM" : durumAdi(durum), alarmNedeni,
-           kapiAcik ? 1 : 0, digitalRead(PIR), (int)gazDeger, (int)GAZ_ESIK,
+           kapiAcik ? 1 : 0, (digitalRead(PIR) || millis() < testHareketBitis) ? 1 : 0, (int)gazDeger, (int)GAZ_ESIK,
            millis() < GAZ_ISINMA ? 1 : 0, servoGorunenAci(), kalan,
-           WiFi.status() == WL_CONNECTED ? 1 : 0, mqtt.connected() ? 1 : 0);
+           WiFi.status() == WL_CONNECTED ? 1 : 0, mqtt.connected() ? 1 : 0,
+           KAPI_ADIM, millis() < testDumanBitis ? 1 : 0);
   Serial.println(j);
 }
 
@@ -534,8 +575,7 @@ void seriKomutUygula() {
   seriKomut.trim();
   if (!servoElleKomut(seriKomut)) {
     seriKomut.toUpperCase();
-    if (seriKomut == "KUR")      kur("PC: kur");
-    else if (seriKomut == "COZ") coz("PC: coz");
+    komutIsle(seriKomut, false);
   }
   seriKomut = "";
 }
@@ -699,7 +739,7 @@ void loop() {
   // Gaz: 0.5 sn'de bir oku, yumusat; isinma bitince kontrol et (sistem cozukken de calisir)
   if (millis() - sonGazOkuma >= 500) {
     sonGazOkuma = millis();
-    gazDeger = (gazDeger * 7 + analogRead(GAZ)) / 8;
+    gazDeger = (gazDeger * 7 + gazOku()) / 8;
     if (millis() > GAZ_ISINMA) {
       // Temiz hava degerini ilk kez olc, sonra temiz havadayken yavasca takip et
       if (gazTaban == 0) {
@@ -758,7 +798,7 @@ void loop() {
       servoIstenen = hedef;
     }
   } else if (SERVO_VAR) {
-    int hedef = servoHedefi();
+    int hedef = kapiElle ? KAPI_ACIK_ACI : servoHedefi();
     if (servoAci < 0) {                       // acilista son bilinen acidan basla, yavasca git
       servoAci = hafiza.getInt("aci", hedef);
       kilit.write(servoAci);
